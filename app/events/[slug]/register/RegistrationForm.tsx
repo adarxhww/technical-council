@@ -41,6 +41,7 @@ type RegistrationPage = {
   slug: string;
   event_type: EventType;
   description: string | null;
+  image_url: string | null;
   status: "draft" | "published" | "closed";
   team_member_count: number;
 
@@ -116,6 +117,29 @@ type FieldFileUpload = {
   fieldKey: string;
   file: File;
 };
+
+/*
+ * Safely parse API responses.
+ * This also gives a useful error when Next.js returns an HTML
+ * error page instead of the expected JSON response.
+ */
+async function parseApiResponse(response: Response) {
+  const responseText = await response.text();
+
+  try {
+    return JSON.parse(responseText);
+  } catch {
+    console.error("Non-JSON API response:", {
+      status: response.status,
+      statusText: response.statusText,
+      response: responseText.slice(0, 500),
+    });
+
+    throw new Error(
+      `The upload API returned an invalid response (HTTP ${response.status}). Please check the API route and server logs.`
+    );
+  }
+}
 
 export default function RegistrationForm({
   page,
@@ -377,7 +401,7 @@ export default function RegistrationForm({
       credentials: "include",
     });
 
-    const result = await response.json();
+    const result = await parseApiResponse(response);
 
     if (!response.ok) {
       throw new Error(
@@ -593,7 +617,7 @@ export default function RegistrationForm({
           credentials: "include",
         });
 
-        const result = await response.json();
+        const result = await parseApiResponse(response);
 
         if (!response.ok) {
           throw new Error(
@@ -780,7 +804,7 @@ export default function RegistrationForm({
     <main className="relative min-h-screen overflow-hidden bg-[#f7f9fc] px-5 pb-20 pt-8 text-slate-900 dark:bg-[#07111f] dark:text-white sm:px-8 lg:pt-12">
       <Background />
 
-      <div className="relative mx-auto max-w-6xl">
+      <div className="relative mx-auto max-w-6xl min-w-0">
         <Link
           href="/events"
           className="mb-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/70 px-4 py-2 text-sm font-semibold text-slate-600 shadow-sm backdrop-blur-xl transition hover:bg-white hover:text-slate-900 dark:border-white/10 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white"
@@ -793,8 +817,14 @@ export default function RegistrationForm({
         <section className="relative overflow-hidden rounded-[34px] border border-white/70 bg-white/65 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
           <div className="absolute inset-0 bg-gradient-to-br from-blue-500/[0.08] via-transparent to-emerald-400/[0.08] dark:from-blue-500/[0.12] dark:to-emerald-400/[0.08]" />
 
-          <div className="relative grid gap-0 lg:grid-cols-[1fr_auto]">
-            <div className="p-7 sm:p-10 lg:p-12">
+          <div
+            className={`relative grid min-w-0 gap-0 ${
+              page.image_url
+                ? "lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]"
+                : "grid-cols-1"
+            }`}
+          >
+            <div className="min-w-0 p-6 sm:p-10 lg:p-12">
               <div className="mb-5 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-300">
                   {page.event_type === "team" ? (
@@ -814,15 +844,26 @@ export default function RegistrationForm({
                 )}
               </div>
 
-              <h1 className="max-w-4xl text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-5xl">
+              <h1 className="max-w-4xl break-words text-3xl font-black tracking-tight text-slate-950 dark:text-white sm:text-4xl lg:text-5xl">
                 {event.title}
               </h1>
 
-              <p className="mt-4 max-w-3xl whitespace-pre-line text-sm leading-7 text-slate-500 dark:text-slate-400">
+              <p className="mt-4 max-w-3xl whitespace-pre-line break-words text-sm leading-7 text-slate-500 dark:text-slate-400">
                 {page.description || event.description}
               </p>
 
-              <div className="mt-7 flex flex-wrap gap-3">
+              {/* Mobile image: after description, before event details */}
+              {page.image_url && (
+                <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100 dark:border-white/10 dark:bg-slate-950/40 lg:hidden">
+                  <img
+                    src={page.image_url}
+                    alt={`${event.title} registration`}
+                    className="max-h-[320px] w-full object-contain"
+                  />
+                </div>
+              )}
+
+              <div className="mt-7 flex min-w-0 flex-wrap gap-3">
                 <EventInfo
                   icon={<CalendarDays size={16} />}
                   value={formatDate(event.date)}
@@ -839,6 +880,17 @@ export default function RegistrationForm({
                 />
               </div>
             </div>
+
+            {/* Desktop image on the right */}
+            {page.image_url && (
+              <div className="hidden min-w-0 items-center justify-center border-l border-slate-200/70 bg-slate-50/50 p-5 dark:border-white/10 dark:bg-slate-950/20 lg:flex lg:p-7">
+                <img
+                  src={page.image_url}
+                  alt={`${event.title} registration`}
+                  className="max-h-[420px] w-full rounded-2xl object-contain"
+                />
+              </div>
+            )}
           </div>
         </section>
 
@@ -853,7 +905,7 @@ export default function RegistrationForm({
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-5">
           {/* Individual */}
           {page.event_type === "individual" ? (
             <>
@@ -862,7 +914,7 @@ export default function RegistrationForm({
                 description="Enter your registration information."
               >
                 {individualFields.length > 0 ? (
-                  <div className="grid gap-5 sm:grid-cols-2">
+                  <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
                     {individualFields.map((field) => (
                       <FieldInput
                         key={field.id}
@@ -910,7 +962,7 @@ export default function RegistrationForm({
                 description="Provide the basic details of your team."
               >
                 {teamFields.length > 0 ? (
-                  <div className="grid gap-5 sm:grid-cols-2">
+                  <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
                     {teamFields.map((field) => (
                       <FieldInput
                         key={field.id}
@@ -941,7 +993,7 @@ export default function RegistrationForm({
                 description="Enter the leader's information."
               >
                 {leaderFields.length > 0 ? (
-                  <div className="grid gap-5 sm:grid-cols-2">
+                  <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
                     {leaderFields.map((field) => (
                       <FieldInput
                         key={field.id}
@@ -973,18 +1025,18 @@ export default function RegistrationForm({
                   configuredMemberCount === 1 ? "" : "s"
                 }.`}
               >
-                <div className="space-y-5">
+                <div className="min-w-0 space-y-5">
                   {memberValues.map((member, index) => (
                     <div
                       key={index}
-                      className="rounded-2xl border border-slate-200 bg-slate-50/80 p-5 dark:border-white/10 dark:bg-[#191919]"
+                      className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-white/10 dark:bg-[#191919] sm:p-5"
                     >
-                      <div className="mb-5 flex items-center gap-3">
-                        <span className="text-sm font-black text-slate-400 dark:text-slate-500">
+                      <div className="mb-5 flex min-w-0 items-center gap-3">
+                        <span className="shrink-0 text-sm font-black text-slate-400 dark:text-slate-500">
                           {index + 1}.
                         </span>
 
-                        <div>
+                        <div className="min-w-0">
                           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                             Member {index + 1}
                           </h3>
@@ -996,7 +1048,7 @@ export default function RegistrationForm({
                       </div>
 
                       {memberFields.length > 0 ? (
-                        <div className="grid gap-5 sm:grid-cols-2">
+                        <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
                           {memberFields.map((field) => (
                             <FieldInput
                               key={`${index}-${field.id}`}
@@ -1160,8 +1212,8 @@ function FileUploadInput({
   const accept = formats.map((ext) => `.${ext}`).join(",");
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm dark:border-white/10 dark:bg-slate-900/60">
-      <label className="block text-sm font-bold text-slate-900 dark:text-white">
+    <section className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 bg-white/80 p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/60 sm:p-6">
+      <label className="block break-words text-sm font-bold text-slate-900 dark:text-white">
         {label}
         {required ? " *" : " (optional)"}
       </label>
@@ -1179,13 +1231,16 @@ function FileUploadInput({
         onChange={(eventObject) =>
           onChange(Array.from(eventObject.target.files || []))
         }
-        className="mt-4 block w-full text-sm text-slate-600 file:mr-4 file:rounded-full file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-blue-700 dark:text-slate-300"
+        className="mt-4 block w-full min-w-0 max-w-full text-sm text-slate-600 file:mr-2 file:max-w-[45%] file:rounded-full file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-blue-700 dark:text-slate-300 sm:file:mr-4 sm:file:px-4 sm:file:text-sm"
       />
 
       {files.length > 0 && (
-        <ul className="mt-3 space-y-1 text-xs text-slate-500">
+        <ul className="mt-3 min-w-0 space-y-1 text-xs text-slate-500">
           {files.map((file, index) => (
-            <li key={`${file.name}-${index}`}>
+            <li
+              key={`${file.name}-${index}`}
+              className="break-all"
+            >
               {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
             </li>
           ))}
@@ -1238,11 +1293,11 @@ function FormSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-[28px] border border-white/70 bg-white/75 p-6 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045] sm:p-8">
-      <div className="mb-6 flex items-start gap-4">
-        <div className="mt-1 h-8 w-1 rounded-full bg-gradient-to-b from-blue-600 to-emerald-500" />
+    <section className="w-full min-w-0 max-w-full overflow-hidden rounded-[28px] border border-white/70 bg-white/75 p-5 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045] sm:p-8">
+      <div className="mb-6 flex min-w-0 items-start gap-4">
+        <div className="mt-1 h-8 w-1 shrink-0 rounded-full bg-gradient-to-b from-blue-600 to-emerald-500" />
 
-        <div>
+        <div className="min-w-0">
           <h2 className="text-xl font-black tracking-tight text-slate-950 dark:text-white">
             {title}
           </h2>
@@ -1276,11 +1331,11 @@ function FieldInput({
   onFileChange: (file: File | null) => void;
 }) {
   const commonClass =
-    "h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-white/10 dark:bg-slate-950/50 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-blue-500 dark:focus:ring-blue-500/10";
+    "h-12 w-full min-w-0 max-w-full rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:border-white/10 dark:bg-slate-950/50 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-blue-500 dark:focus:ring-blue-500/10";
 
   return (
-    <div>
-      <label className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-200">
+    <div className="w-full min-w-0 max-w-full">
+      <label className="mb-2 block break-words text-sm font-semibold text-slate-800 dark:text-slate-200">
         {field.field_label}
 
         {field.required && (
@@ -1289,14 +1344,14 @@ function FieldInput({
       </label>
 
       {field.field_type === "file" ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-4 dark:border-white/15 dark:bg-slate-950/40">
-          <label className="flex cursor-pointer items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
+        <div className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3 dark:border-white/15 dark:bg-slate-950/40 sm:p-4">
+          <label className="flex min-w-0 cursor-pointer items-center gap-2 sm:gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400 sm:h-10 sm:w-10">
               <FileUp size={20} />
             </span>
 
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+              <span className="block break-words text-sm font-semibold text-slate-800 dark:text-slate-200">
                 {file ? "Change selected file" : "Choose a file"}
               </span>
 
@@ -1307,7 +1362,7 @@ function FieldInput({
               </span>
             </span>
 
-            <span className="rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-700">
+            <span className="shrink-0 rounded-full bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 sm:px-4">
               Browse
             </span>
 
@@ -1324,8 +1379,8 @@ function FieldInput({
           </label>
 
           {file && (
-            <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-white/10">
-              <span className="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-3 flex min-w-0 items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-white/10">
+              <span className="min-w-0 flex-1 break-all text-xs text-slate-500 dark:text-slate-400">
                 {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB
               </span>
 
@@ -1341,7 +1396,7 @@ function FieldInput({
           )}
         </div>
       ) : field.field_type === "dropdown" ? (
-        <div className="relative">
+        <div className="relative w-full min-w-0">
           <select
             value={value}
             onChange={(eventObject) =>
@@ -1407,9 +1462,9 @@ function EventInfo({
   value: string;
 }) {
   return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm dark:border-white/10 dark:bg-slate-900/60 dark:text-slate-300">
-      <span className="text-emerald-500">{icon}</span>
-      {value}
+    <div className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm dark:border-white/10 dark:bg-slate-900/60 dark:text-slate-300">
+      <span className="shrink-0 text-emerald-500">{icon}</span>
+      <span className="break-words">{value}</span>
     </div>
   );
 }

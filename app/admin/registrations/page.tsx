@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -7,6 +8,7 @@ import {
   ChevronDown,
   Edit3,
   ExternalLink,
+  ImagePlus,
   Plus,
   RefreshCw,
   Search,
@@ -37,6 +39,7 @@ type RegistrationPage = {
   event_type: "individual" | "team";
   team_member_count: number;
   description: string | null;
+  image_url: string | null;
   status: "draft" | "published" | "closed";
   created_at: string;
   updated_at: string;
@@ -338,9 +341,9 @@ export default function RegistrationsPage() {
   const [loading, setLoading] = useState(true);
   const [eventsLoading, setEventsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const [error, setError] = useState("");
-
   const [search, setSearch] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -352,17 +355,69 @@ export default function RegistrationsPage() {
   const [editingField, setEditingField] =
     useState<RegistrationField | null>(null);
 
-  const [selectedEventId, setSelectedEventId] =
-    useState("");
+  const [selectedEventId, setSelectedEventId] = useState("");
 
   const [eventType, setEventType] =
     useState<"individual" | "team">("individual");
 
-  const [description, setDescription] =
-    useState("");
+  const [description, setDescription] = useState("");
+  const [teamMemberCount, setTeamMemberCount] = useState(3);
 
-  const [teamMemberCount, setTeamMemberCount] =
-    useState(3);
+  /* =======================================================
+     REGISTRATION PAGE IMAGE STATE
+  ======================================================= */
+
+  const [includeImage, setIncludeImage] =
+    useState<"yes" | "no">("no");
+
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(imageFile);
+    setImagePreview(previewUrl);
+
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [imageFile]);
+
+  function handleImageSelection(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+
+    if (!file) {
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setError("Please select a JPG, PNG, WEBP, or GIF image.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image size must be 5 MB or less.");
+      event.target.value = "";
+      return;
+    }
+
+    setError("");
+    setImageFile(file);
+  }
 
   /* =======================================================
      FIELD STATE
@@ -395,17 +450,10 @@ export default function RegistrationsPage() {
   const [fieldScope, setFieldScope] =
     useState<FieldScope>("individual");
 
-  const [fieldLabel, setFieldLabel] =
-    useState("");
-
-  const [fieldType, setFieldType] =
-    useState<FieldType>("text");
-
-  const [fieldRequired, setFieldRequired] =
-    useState(true);
-
-  const [fieldOptions, setFieldOptions] =
-    useState("");
+  const [fieldLabel, setFieldLabel] = useState("");
+  const [fieldType, setFieldType] = useState<FieldType>("text");
+  const [fieldRequired, setFieldRequired] = useState(true);
+  const [fieldOptions, setFieldOptions] = useState("");
 
   /* =======================================================
      LOAD EVENTS
@@ -416,29 +464,23 @@ export default function RegistrationsPage() {
 
     const { data, error } = await supabase
       .from("events")
-      .select(
-        `
-          id,
-          title,
-          date,
-          time,
-          location,
-          type,
-          description,
-          published
-        `
-      )
+      .select(`
+        id,
+        title,
+        date,
+        time,
+        location,
+        type,
+        description,
+        published
+      `)
       .eq("published", true)
       .order("created_at", {
         ascending: true,
       });
 
     if (error) {
-      console.error(
-        "Events loading error:",
-        error
-      );
-
+      console.error("Events loading error:", error);
       setError(error.message);
       setEvents([]);
     } else {
@@ -458,29 +500,25 @@ export default function RegistrationsPage() {
 
     const { data, error } = await supabase
       .from("registration_pages")
-      .select(
-        `
-          id,
-          event_id,
-          event_name,
-          slug,
-          event_type,
-          team_member_count,
-          description,
-          status,
-          created_at,
-          updated_at
-        `
-      )
+      .select(`
+        id,
+        event_id,
+        event_name,
+        slug,
+        event_type,
+        team_member_count,
+        description,
+        image_url,
+        status,
+        created_at,
+        updated_at
+      `)
       .order("created_at", {
         ascending: false,
       });
 
     if (error) {
-      console.error(
-        "Registration pages error:",
-        error
-      );
+      console.error("Registration pages error:", error);
 
       setError(error.message);
       setPages([]);
@@ -489,8 +527,7 @@ export default function RegistrationsPage() {
       return;
     }
 
-    const loadedPages =
-      (data ?? []) as RegistrationPage[];
+    const loadedPages = (data ?? []) as RegistrationPage[];
 
     setPages(loadedPages);
 
@@ -503,37 +540,29 @@ export default function RegistrationsPage() {
     const counts: RegistrationCounts = {};
 
     await Promise.all(
-      loadedPages.map(
-        async (page: RegistrationPage) => {
-          if (page.event_type === "individual") {
-            const { count } = await supabase
-              .from("individual_registrations")
-              .select("id", {
-                count: "exact",
-                head: true,
-              })
-              .eq(
-                "registration_page_id",
-                page.id
-              );
+      loadedPages.map(async (page: RegistrationPage) => {
+        if (page.event_type === "individual") {
+          const { count } = await supabase
+            .from("individual_registrations")
+            .select("id", {
+              count: "exact",
+              head: true,
+            })
+            .eq("registration_page_id", page.id);
 
-            counts[page.id] = count ?? 0;
-          } else {
-            const { count } = await supabase
-              .from("team_registrations")
-              .select("id", {
-                count: "exact",
-                head: true,
-              })
-              .eq(
-                "registration_page_id",
-                page.id
-              );
+          counts[page.id] = count ?? 0;
+        } else {
+          const { count } = await supabase
+            .from("team_registrations")
+            .select("id", {
+              count: "exact",
+              head: true,
+            })
+            .eq("registration_page_id", page.id);
 
-            counts[page.id] = count ?? 0;
-          }
+          counts[page.id] = count ?? 0;
         }
-      )
+      })
     );
 
     setRegistrationCounts(counts);
@@ -547,170 +576,110 @@ export default function RegistrationsPage() {
   async function loadFields(pageId: string) {
     const { data, error } = await supabase
       .from("registration_fields")
-      .select(
-        `
-          id,
-          registration_page_id,
-          field_scope,
-          field_key,
-          field_label,
-          field_type,
-          required,
-          options,
-          display_order
-        `
-      )
+      .select(`
+        id,
+        registration_page_id,
+        field_scope,
+        field_key,
+        field_label,
+        field_type,
+        required,
+        options,
+        display_order
+      `)
       .eq("registration_page_id", pageId)
       .order("display_order", {
         ascending: true,
       });
 
     if (error) {
-      console.error(
-        "Registration fields error:",
-        error
-      );
-
+      console.error("Registration fields error:", error);
       throw new Error(error.message);
     }
 
-    const rawFields =
-      (data ?? []) as RegistrationFieldRow[];
+    const rawFields = (data ?? []) as RegistrationFieldRow[];
 
-    const rows: RegistrationField[] =
-      rawFields.map(
-        (
-          field: RegistrationFieldRow
-        ): RegistrationField => ({
-          id: field.id,
-          registration_page_id:
-            field.registration_page_id,
-          field_scope:
-            field.field_scope as FieldScope,
-          field_key:
-            field.field_key,
-          field_label:
-            field.field_label,
-          field_type:
-            field.field_type as FieldType,
-          required:
-            field.required,
-          options:
-            Array.isArray(field.options)
-              ? field.options.filter(
-                  (
-                    option: unknown
-                  ): option is string =>
-                    typeof option ===
-                    "string"
-                )
-              : [],
-          display_order:
-            field.display_order,
-        })
-      );
+    const rows: RegistrationField[] = rawFields.map(
+      (field: RegistrationFieldRow): RegistrationField => ({
+        id: field.id,
+        registration_page_id: field.registration_page_id,
+        field_scope: field.field_scope as FieldScope,
+        field_key: field.field_key,
+        field_label: field.field_label,
+        field_type: field.field_type as FieldType,
+        required: field.required,
+        options: Array.isArray(field.options)
+          ? field.options.filter(
+              (option: unknown): option is string =>
+                typeof option === "string"
+            )
+          : [],
+        display_order: field.display_order,
+      })
+    );
 
     const individual = rows
       .filter(
-        (
-          field: RegistrationField
-        ) =>
-          field.field_scope ===
-          "individual"
+        (field: RegistrationField) =>
+          field.field_scope === "individual"
       )
-      .map(
-        (
-          field: RegistrationField,
-          index: number
-        ) => ({
-          ...field,
-          display_order: index,
-        })
-      );
+      .map((field: RegistrationField, index: number) => ({
+        ...field,
+        display_order: index,
+      }));
 
     const team = rows
       .filter(
-        (
-          field: RegistrationField
-        ) =>
+        (field: RegistrationField) =>
           field.field_scope === "team"
       )
-      .map(
-        (
-          field: RegistrationField,
-          index: number
-        ) => ({
-          ...field,
-          display_order: index,
-        })
-      );
+      .map((field: RegistrationField, index: number) => ({
+        ...field,
+        display_order: index,
+      }));
 
     const leader = rows
       .filter(
-        (
-          field: RegistrationField
-        ) =>
-          field.field_scope ===
-          "team_leader"
+        (field: RegistrationField) =>
+          field.field_scope === "team_leader"
       )
-      .map(
-        (
-          field: RegistrationField,
-          index: number
-        ) => ({
-          ...field,
-          display_order: index,
-        })
-      );
+      .map((field: RegistrationField, index: number) => ({
+        ...field,
+        display_order: index,
+      }));
 
     const member = rows
       .filter(
-        (
-          field: RegistrationField
-        ) =>
-          field.field_scope ===
-          "team_member"
+        (field: RegistrationField) =>
+          field.field_scope === "team_member"
       )
-      .map(
-        (
-          field: RegistrationField,
-          index: number
-        ) => ({
-          ...field,
-          display_order: index,
-        })
-      );
+      .map((field: RegistrationField, index: number) => ({
+        ...field,
+        display_order: index,
+      }));
 
     setIndividualFields(
       individual.length
         ? individual
-        : cloneFields(
-            DEFAULT_INDIVIDUAL_FIELDS
-          )
+        : cloneFields(DEFAULT_INDIVIDUAL_FIELDS)
     );
 
     setTeamFields(
       team.length
         ? team
-        : cloneFields(
-            DEFAULT_TEAM_FIELDS
-          )
+        : cloneFields(DEFAULT_TEAM_FIELDS)
     );
 
     setLeaderFields(
       leader.length
         ? leader
-        : cloneFields(
-            DEFAULT_LEADER_FIELDS
-          )
+        : cloneFields(DEFAULT_LEADER_FIELDS)
     );
 
     setMemberFields(
       member.length
         ? member
-        : cloneFields(
-            DEFAULT_MEMBER_FIELDS
-          )
+        : cloneFields(DEFAULT_MEMBER_FIELDS)
     );
   }
 
@@ -730,62 +699,49 @@ export default function RegistrationsPage() {
   const availableEvents = useMemo(() => {
     return events.filter(
       (event: EventItem) =>
-        event.published &&
-        isEventDateValid(event.date)
+        event.published && isEventDateValid(event.date)
     );
   }, [events]);
 
   const selectedEvent = useMemo(() => {
     return events.find(
-      (event: EventItem) =>
-        event.id === selectedEventId
+      (event: EventItem) => event.id === selectedEventId
     );
   }, [events, selectedEventId]);
 
   const filteredPages = useMemo(() => {
-    const query = search
-      .trim()
-      .toLowerCase();
+    const query = search.trim().toLowerCase();
 
     if (!query) {
       return pages;
     }
 
-    return pages.filter(
-      (page: RegistrationPage) =>
-        [
-          page.event_name,
-          page.slug,
-          page.event_type,
-          page.status,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query)
+    return pages.filter((page: RegistrationPage) =>
+      [
+        page.event_name,
+        page.slug,
+        page.event_type,
+        page.status,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
     );
   }, [pages, search]);
 
   const stats = {
     total: pages.length,
     published: pages.filter(
-      (page: RegistrationPage) =>
-        page.status === "published"
+      (page: RegistrationPage) => page.status === "published"
     ).length,
     draft: pages.filter(
-      (page: RegistrationPage) =>
-        page.status === "draft"
+      (page: RegistrationPage) => page.status === "draft"
     ).length,
     closed: pages.filter(
-      (page: RegistrationPage) =>
-        page.status === "closed"
+      (page: RegistrationPage) => page.status === "closed"
     ).length,
-    registrations: Object.values(
-      registrationCounts
-    ).reduce(
-      (
-        total: number,
-        count: number
-      ) => total + count,
+    registrations: Object.values(registrationCounts).reduce(
+      (total: number, count: number) => total + count,
       0
     ),
   };
@@ -801,53 +757,39 @@ export default function RegistrationsPage() {
     setDescription("");
     setTeamMemberCount(3);
 
-    setIndividualFields(
-      cloneFields(DEFAULT_INDIVIDUAL_FIELDS)
-    );
+    setIncludeImage("no");
+    setImageFile(null);
+    setImagePreview("");
+    setUploadingImage(false);
 
-    setTeamFields(
-      cloneFields(DEFAULT_TEAM_FIELDS)
-    );
-
-    setLeaderFields(
-      cloneFields(DEFAULT_LEADER_FIELDS)
-    );
-
-    setMemberFields(
-      cloneFields(DEFAULT_MEMBER_FIELDS)
-    );
+    setIndividualFields(cloneFields(DEFAULT_INDIVIDUAL_FIELDS));
+    setTeamFields(cloneFields(DEFAULT_TEAM_FIELDS));
+    setLeaderFields(cloneFields(DEFAULT_LEADER_FIELDS));
+    setMemberFields(cloneFields(DEFAULT_MEMBER_FIELDS));
   }
 
   function openCreateModal() {
     resetForm();
+    setError("");
     setModalOpen(true);
   }
 
-  async function openEditModal(
-    page: RegistrationPage
-  ) {
+  async function openEditModal(page: RegistrationPage) {
     setEditingPage(page);
 
-    setSelectedEventId(
-      page.event_id ?? ""
-    );
+    setIncludeImage("no");
+    setImageFile(null);
+    setImagePreview("");
 
+    setSelectedEventId(page.event_id ?? "");
     setEventType(page.event_type);
-
-    setDescription(
-      page.description ?? ""
-    );
+    setDescription(page.description ?? "");
 
     setTeamMemberCount(
       page.event_type === "team"
         ? Math.min(
             20,
-            Math.max(
-              1,
-              Number(
-                page.team_member_count
-              ) || 1
-            )
+            Math.max(1, Number(page.team_member_count) || 1)
           )
         : 1
     );
@@ -878,9 +820,7 @@ export default function RegistrationsPage() {
      FIELD HELPERS
   ======================================================= */
 
-  function getFieldsForScope(
-    scope: FieldScope
-  ): RegistrationField[] {
+  function getFieldsForScope(scope: FieldScope): RegistrationField[] {
     if (scope === "individual") {
       return individualFields;
     }
@@ -918,55 +858,38 @@ export default function RegistrationsPage() {
     setMemberFields(fields);
   }
 
-  function createFieldKey(
-    label: string,
-    scope: FieldScope
-  ) {
-    const base = slugify(label).replace(
-      /-/g,
-      "_"
-    );
+  function createFieldKey(label: string, scope: FieldScope) {
+    const base = slugify(label).replace(/-/g, "_");
 
     const fallback =
       scope === "individual"
         ? "field"
         : scope === "team"
           ? "team_field"
-          : scope ===
-              "team_leader"
+          : scope === "team_leader"
             ? "leader_field"
             : "member_field";
 
-    const fields =
-      getFieldsForScope(scope);
+    const fields = getFieldsForScope(scope);
 
     let key = base || fallback;
-
     let count = 2;
 
     while (
       fields.some(
-        (
-          field: RegistrationField
-        ) =>
+        (field: RegistrationField) =>
           field.field_key === key &&
-          field.id !==
-            editingField?.id
+          field.id !== editingField?.id
       )
     ) {
-      key = `${
-        base || fallback
-      }_${count}`;
-
+      key = `${base || fallback}_${count}`;
       count++;
     }
 
     return key;
   }
 
-  function openAddField(
-    scope: FieldScope
-  ) {
+  function openAddField(scope: FieldScope) {
     setEditingField(null);
     setFieldScope(scope);
     setFieldLabel("");
@@ -976,30 +899,13 @@ export default function RegistrationsPage() {
     setFieldModalOpen(true);
   }
 
-  function openEditField(
-    field: RegistrationField
-  ) {
+  function openEditField(field: RegistrationField) {
     setEditingField(field);
-
-    setFieldScope(
-      field.field_scope
-    );
-
-    setFieldLabel(
-      field.field_label
-    );
-
-    setFieldType(
-      field.field_type
-    );
-
-    setFieldRequired(
-      field.required
-    );
-
-    setFieldOptions(
-      field.options.join("\n"));
-
+    setFieldScope(field.field_scope);
+    setFieldLabel(field.field_label);
+    setFieldType(field.field_type);
+    setFieldRequired(field.required);
+    setFieldOptions(field.options.join("\n"));
     setFieldModalOpen(true);
   }
 
@@ -1008,83 +914,48 @@ export default function RegistrationsPage() {
       return;
     }
 
-    const fields =
-      getFieldsForScope(
-        fieldScope
-      );
+    const fields = getFieldsForScope(fieldScope);
 
     const options =
       fieldType === "dropdown"
         ? fieldOptions
             .split("\n")
-            .map(
-              (
-                option: string
-              ) => option.trim()
-            )
+            .map((option: string) => option.trim())
             .filter(Boolean)
         : [];
 
     if (editingField?.id) {
-      const updated =
-        fields.map(
-          (
-            field: RegistrationField
-          ) =>
-            field.id ===
-            editingField.id
-              ? {
-                  ...field,
-                  field_label:
-                    fieldLabel.trim(),
-                  field_type:
-                    fieldType,
-                  required:
-                    fieldRequired,
-                  options,
-                }
-              : field
-        );
-
-      setFieldsForScope(
-        fieldScope,
-        updated
+      const updated = fields.map((field: RegistrationField) =>
+        field.id === editingField.id
+          ? {
+              ...field,
+              field_label: fieldLabel.trim(),
+              field_type: fieldType,
+              required: fieldRequired,
+              options,
+            }
+          : field
       );
+
+      setFieldsForScope(fieldScope, updated);
     } else {
-      const newField: RegistrationField =
-        {
-          field_scope: fieldScope,
-          field_key:
-            createFieldKey(
-              fieldLabel,
-              fieldScope
-            ),
-          field_label:
-            fieldLabel.trim(),
-          field_type:
-            fieldType,
-          required:
-            fieldRequired,
-          options,
-          display_order:
-            fields.length,
-        };
+      const newField: RegistrationField = {
+        field_scope: fieldScope,
+        field_key: createFieldKey(fieldLabel, fieldScope),
+        field_label: fieldLabel.trim(),
+        field_type: fieldType,
+        required: fieldRequired,
+        options,
+        display_order: fields.length,
+      };
 
-      setFieldsForScope(
-        fieldScope,
-        [
-          ...fields,
-          newField,
-        ]
-      );
+      setFieldsForScope(fieldScope, [...fields, newField]);
     }
 
     setFieldModalOpen(false);
   }
 
-  function removeField(
-    field: RegistrationField
-  ) {
+  function removeField(field: RegistrationField) {
     if (
       !window.confirm(
         `Remove "${field.field_label}" from this registration form?`
@@ -1093,30 +964,18 @@ export default function RegistrationsPage() {
       return;
     }
 
-    const fields =
-      getFieldsForScope(
-        field.field_scope
-      ).filter(
-        (
-          item: RegistrationField
-        ) =>
-          item.id !== field.id &&
-          item.field_key !==
-            field.field_key
-      );
+    const fields = getFieldsForScope(field.field_scope).filter(
+      (item: RegistrationField) =>
+        item.id !== field.id &&
+        item.field_key !== field.field_key
+    );
 
     setFieldsForScope(
       field.field_scope,
-      fields.map(
-        (
-          item: RegistrationField,
-          index: number
-        ) => ({
-          ...item,
-          display_order:
-            index,
-        })
-      )
+      fields.map((item: RegistrationField, index: number) => ({
+        ...item,
+        display_order: index,
+      }))
     );
   }
 
@@ -1128,20 +987,13 @@ export default function RegistrationsPage() {
     pageId: string,
     fields: RegistrationField[]
   ) {
-    const {
-      error: deleteError,
-    } = await supabase
+    const { error: deleteError } = await supabase
       .from("registration_fields")
       .delete()
-      .eq(
-        "registration_page_id",
-        pageId
-      );
+      .eq("registration_page_id", pageId);
 
     if (deleteError) {
-      throw new Error(
-        deleteError.message
-      );
+      throw new Error(deleteError.message);
     }
 
     if (!fields.length) {
@@ -1149,39 +1001,94 @@ export default function RegistrationsPage() {
     }
 
     const payload = fields.map(
-      (
-        field: RegistrationField,
-        index: number
-      ) => ({
-        registration_page_id:
-          pageId,
-        field_scope:
-          field.field_scope,
-        field_key:
-          field.field_key,
-        field_label:
-          field.field_label,
-        field_type:
-          field.field_type,
-        required:
-          field.required,
-        options:
-          field.options,
-        display_order:
-          index,
+      (field: RegistrationField, index: number) => ({
+        registration_page_id: pageId,
+        field_scope: field.field_scope,
+        field_key: field.field_key,
+        field_label: field.field_label,
+        field_type: field.field_type,
+        required: field.required,
+        options: field.options,
+        display_order: index,
       })
     );
 
-    const {
-      error: insertError,
-    } = await supabase
+    const { error: insertError } = await supabase
       .from("registration_fields")
       .insert(payload);
 
     if (insertError) {
-      throw new Error(
-        insertError.message
+      throw new Error(insertError.message);
+    }
+  }
+
+  /* =======================================================
+     UPLOAD REGISTRATION PAGE IMAGE
+  ======================================================= */
+
+  async function uploadRegistrationPageImage(): Promise<string> {
+    if (!imageFile) {
+      throw new Error("Please select an image to upload.");
+    }
+
+    setUploadingImage(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", imageFile);
+
+      const response = await fetch(
+        "/api/admins/registration-page-image",
+        {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        }
       );
+
+      const responseText = await response.text();
+
+      let result: {
+        image_url?: string;
+        error?: string;
+        message?: string;
+      };
+
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        console.error(
+          "Registration image upload returned non-JSON:",
+          {
+            status: response.status,
+            statusText: response.statusText,
+            contentType: response.headers.get("content-type"),
+            response: responseText.slice(0, 1000),
+          }
+        );
+
+        throw new Error(
+          `Image upload API returned an invalid response (HTTP ${response.status}). Check the browser console for details.`
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          result.error ||
+            result.message ||
+            "Unable to upload registration page image."
+        );
+      }
+
+      if (!result.image_url) {
+        throw new Error(
+          "Image upload did not return an image URL."
+        );
+      }
+
+      return result.image_url;
+    } finally {
+      setUploadingImage(false);
     }
   }
 
@@ -1191,33 +1098,32 @@ export default function RegistrationsPage() {
 
   async function savePage() {
     if (!selectedEvent) {
-      setError(
-        "Please select a published event."
-      );
-
+      setError("Please select a published event.");
       return;
     }
 
-    if (
-      !isEventDateValid(
-        selectedEvent.date
-      )
-    ) {
+    if (!isEventDateValid(selectedEvent.date)) {
       setError(
         "This event has already ended and cannot be used for registration."
       );
+      return;
+    }
 
+    if (eventType === "team" && teamMemberCount < 1) {
+      setError(
+        "A team must have at least one member excluding the leader."
+      );
       return;
     }
 
     if (
-      eventType === "team" &&
-      teamMemberCount < 1
+      !editingPage &&
+      includeImage === "yes" &&
+      !imageFile
     ) {
       setError(
-        "A team must have at least one member excluding the leader."
+        "Please select an image or choose No to create the registration page without an image."
       );
-
       return;
     }
 
@@ -1225,50 +1131,27 @@ export default function RegistrationsPage() {
     setError("");
 
     try {
-      const eventName =
-        selectedEvent.title;
-
-      const baseSlug =
-        slugify(eventName);
+      const eventName = selectedEvent.title;
+      const baseSlug = slugify(eventName);
 
       let slug = baseSlug;
 
       if (!editingPage) {
-        const {
-          data: existing,
-        } = await supabase
-          .from(
-            "registration_pages"
-          )
+        const { data: existing } = await supabase
+          .from("registration_pages")
           .select("id")
-          .eq(
-            "slug",
-            slug
-          )
+          .eq("slug", slug)
           .maybeSingle();
 
         if (existing) {
           slug = `${baseSlug}-${Date.now()}`;
         }
-      } else if (
-        editingPage.slug !==
-        slug
-      ) {
-        const {
-          data: existing,
-        } = await supabase
-          .from(
-            "registration_pages"
-          )
+      } else if (editingPage.slug !== slug) {
+        const { data: existing } = await supabase
+          .from("registration_pages")
           .select("id")
-          .eq(
-            "slug",
-            slug
-          )
-          .neq(
-            "id",
-            editingPage.id
-          )
+          .eq("slug", slug)
+          .neq("id", editingPage.id)
           .maybeSingle();
 
         if (existing) {
@@ -1276,59 +1159,56 @@ export default function RegistrationsPage() {
         }
       }
 
+      /*
+       * Upload an image only while creating a new page.
+       * Editing an existing page never changes image_url.
+       */
+
+      let uploadedImageUrl: string | null = null;
+
+      if (!editingPage && includeImage === "yes") {
+        uploadedImageUrl = await uploadRegistrationPageImage();
+      }
+
       const payload = {
-        event_id:
-          selectedEvent.id,
-        event_name:
-          eventName,
+        event_id: selectedEvent.id,
+        event_name: eventName,
         slug,
-        event_type:
-          eventType,
+        event_type: eventType,
         team_member_count:
           eventType === "team"
             ? Math.min(
                 20,
-                Math.max(
-                  1,
-                  Number(
-                    teamMemberCount
-                  ) || 1
-                )
+                Math.max(1, Number(teamMemberCount) || 1)
               )
             : 0,
-        description:
-          description.trim() ||
-          null,
+        description: description.trim() || null,
+
+        /*
+         * Only new registration pages receive this value.
+         * When No is selected, image_url is saved as null.
+         */
+        ...(!editingPage
+          ? {
+              image_url: uploadedImageUrl,
+            }
+          : {}),
       };
 
-      let pageId =
-        editingPage?.id;
+      let pageId = editingPage?.id;
 
       if (editingPage) {
-        const { error } =
-          await supabase
-            .from(
-              "registration_pages"
-            )
-            .update(payload)
-            .eq(
-              "id",
-              editingPage.id
-            );
+        const { error } = await supabase
+          .from("registration_pages")
+          .update(payload)
+          .eq("id", editingPage.id);
 
         if (error) {
-          throw new Error(
-            error.message
-          );
+          throw new Error(error.message);
         }
       } else {
-        const {
-          data,
-          error,
-        } = await supabase
-          .from(
-            "registration_pages"
-          )
+        const { data, error } = await supabase
+          .from("registration_pages")
           .insert({
             ...payload,
             status: "draft",
@@ -1337,30 +1217,20 @@ export default function RegistrationsPage() {
           .single();
 
         if (error) {
-          throw new Error(
-            error.message
-          );
+          throw new Error(error.message);
         }
 
         pageId = data.id;
       }
 
       if (!pageId) {
-        throw new Error(
-          "Registration page ID was not created."
-        );
+        throw new Error("Registration page ID was not created.");
       }
 
-      let fields: RegistrationField[] =
-        [];
+      let fields: RegistrationField[] = [];
 
-      if (
-        eventType ===
-        "individual"
-      ) {
-        fields = [
-          ...individualFields,
-        ];
+      if (eventType === "individual") {
+        fields = [...individualFields];
       } else {
         fields = [
           ...teamFields,
@@ -1369,20 +1239,16 @@ export default function RegistrationsPage() {
         ];
       }
 
-      await saveFields(
-        pageId,
-        fields
-      );
+      await saveFields(pageId, fields);
 
       await loadPages();
 
       setModalOpen(false);
       setEditingPage(null);
+      setImageFile(null);
+      setIncludeImage("no");
     } catch (err) {
-      console.error(
-        "Save registration page error:",
-        err
-      );
+      console.error("Save registration page error:", err);
 
       setError(
         err instanceof Error
@@ -1391,6 +1257,7 @@ export default function RegistrationsPage() {
       );
     } finally {
       setSaving(false);
+      setUploadingImage(false);
     }
   }
 
@@ -1402,16 +1269,10 @@ export default function RegistrationsPage() {
     page: RegistrationPage,
     status: RegistrationPage["status"]
   ) {
-    const { error } =
-      await supabase
-        .from(
-          "registration_pages"
-        )
-        .update({ status })
-        .eq(
-          "id",
-          page.id
-        );
+    const { error } = await supabase
+      .from("registration_pages")
+      .update({ status })
+      .eq("id", page.id);
 
     if (error) {
       setError(error.message);
@@ -1425,9 +1286,7 @@ export default function RegistrationsPage() {
      DELETE
   ======================================================= */
 
-  async function deletePage(
-    page: RegistrationPage
-  ) {
+  async function deletePage(page: RegistrationPage) {
     if (
       !window.confirm(
         `Delete the registration page for "${page.event_name}"?`
@@ -1436,16 +1295,10 @@ export default function RegistrationsPage() {
       return;
     }
 
-    const { error } =
-      await supabase
-        .from(
-          "registration_pages"
-        )
-        .delete()
-        .eq(
-          "id",
-          page.id
-        );
+    const { error } = await supabase
+      .from("registration_pages")
+      .delete()
+      .eq("id", page.id);
 
     if (error) {
       setError(error.message);
@@ -1465,10 +1318,7 @@ export default function RegistrationsPage() {
     subtitle: string,
     icon: React.ReactNode
   ) {
-    const fields =
-      getFieldsForScope(
-        scope
-      );
+    const fields = getFieldsForScope(scope);
 
     return (
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
@@ -1491,11 +1341,7 @@ export default function RegistrationsPage() {
 
           <button
             type="button"
-            onClick={() =>
-              openAddField(
-                scope
-              )
-            }
+            onClick={() => openAddField(scope)}
             className="
               inline-flex
               shrink-0
@@ -1522,17 +1368,13 @@ export default function RegistrationsPage() {
         </div>
 
         <div className="space-y-2">
-          {fields.length ===
-          0 ? (
+          {fields.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-center text-xs text-slate-500">
               No fields configured.
             </div>
           ) : (
             fields.map(
-              (
-                field: RegistrationField,
-                index: number
-              ) => (
+              (field: RegistrationField, index: number) => (
                 <div
                   key={
                     field.id ??
@@ -1543,9 +1385,7 @@ export default function RegistrationsPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-slate-900">
-                        {
-                          field.field_label
-                        }
+                        {field.field_label}
                       </span>
 
                       {field.required ? (
@@ -1560,41 +1400,27 @@ export default function RegistrationsPage() {
                     </div>
 
                     <p className="mt-1 text-xs capitalize text-slate-400">
-                      {
-                        field.field_type
-                      }
+                      {field.field_type}
                     </p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        openEditField(
-                          field
-                        )
-                      }
+                      onClick={() => openEditField(field)}
                       className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                       title="Edit field"
                     >
-                      <Edit3
-                        size={15}
-                      />
+                      <Edit3 size={15} />
                     </button>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        removeField(
-                          field
-                        )
-                      }
+                      onClick={() => removeField(field)}
                       className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
                       title="Remove field"
                     >
-                      <Trash2
-                        size={15}
-                      />
+                      <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
@@ -1634,16 +1460,14 @@ export default function RegistrationsPage() {
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm text-slate-500">
-              Create configurable registration
-              forms for your published events.
+              Create configurable registration forms for your published
+              events.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={
-              openCreateModal
-            }
+            onClick={openCreateModal}
             className="
               inline-flex
               items-center
@@ -1673,15 +1497,11 @@ export default function RegistrationsPage() {
 
         {error && (
           <div className="mb-6 flex items-start justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            <span>
-              {error}
-            </span>
+            <span>{error}</span>
 
             <button
               type="button"
-              onClick={() =>
-                setError("")
-              }
+              onClick={() => setError("")}
               className="shrink-0"
             >
               <X size={17} />
@@ -1692,24 +1512,20 @@ export default function RegistrationsPage() {
         {/* STATS */}
 
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          {statItems.map(
-            (
-              [label, value]: [string, number]
-            ) => (
-              <div
-                key={label}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  {label}
-                </p>
+          {statItems.map(([label, value]: [string, number]) => (
+            <div
+              key={label}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                {label}
+              </p>
 
-                <p className="mt-2 text-2xl font-bold text-slate-950">
-                  {value}
-                </p>
-              </div>
-            )
-          )}
+              <p className="mt-2 text-2xl font-bold text-slate-950">
+                {value}
+              </p>
+            </div>
+          ))}
         </div>
 
         {/* SEARCH */}
@@ -1723,14 +1539,7 @@ export default function RegistrationsPage() {
 
             <input
               value={search}
-              onChange={(
-                event
-              ) =>
-                setSearch(
-                  event.target
-                    .value
-                )
-              }
+              onChange={(event) => setSearch(event.target.value)}
               placeholder="Search registration pages..."
               className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
             />
@@ -1744,9 +1553,7 @@ export default function RegistrationsPage() {
             }}
             className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
           >
-            <RefreshCw
-              size={16}
-            />
+            <RefreshCw size={16} />
             Refresh
           </button>
         </div>
@@ -1757,8 +1564,7 @@ export default function RegistrationsPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
             Loading registration pages...
           </div>
-        ) : filteredPages.length ===
-          0 ? (
+        ) : filteredPages.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <Users
               className="mx-auto mb-3 text-slate-300"
@@ -1770,9 +1576,7 @@ export default function RegistrationsPage() {
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
-              Create a registration page
-              from one of your published
-              events.
+              Create a registration page from one of your published events.
             </p>
           </div>
         ) : (
@@ -1808,171 +1612,127 @@ export default function RegistrationsPage() {
                 </thead>
 
                 <tbody>
-                  {filteredPages.map(
-                    (
-                      page: RegistrationPage
-                    ) => (
-                      <tr
-                        key={page.id}
-                        className="border-b border-slate-100 last:border-b-0"
-                      >
-                        <td className="px-5 py-4">
-                          <p className="text-sm font-semibold text-slate-900">
-                            {
-                              page.event_name
-                            }
-                          </p>
+                  {filteredPages.map((page: RegistrationPage) => (
+                    <tr
+                      key={page.id}
+                      className="border-b border-slate-100 last:border-b-0"
+                    >
+                      <td className="px-5 py-4">
+                        <p className="text-sm font-semibold text-slate-900">
+                          {page.event_name}
+                        </p>
 
-                          <p className="mt-1 text-xs text-slate-400">
-                            /events/
-                            {
-                              page.slug
-                            }
-                            /register
-                          </p>
-                        </td>
+                        <p className="mt-1 text-xs text-slate-400">
+                          /events/{page.slug}/register
+                        </p>
+                      </td>
 
-                        <td className="px-5 py-4">
-                          <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600">
-                            {
-                              page.event_type
-                            }
-                          </span>
-                        </td>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600">
+                          {page.event_type}
+                        </span>
+                      </td>
 
-                        <td className="px-5 py-4">
-                          <span
-                            className={`
-                              inline-flex
-                              rounded-full
-                              px-2.5
-                              py-1
-                              text-xs
-                              font-semibold
-                              capitalize
-                              ${
-                                page.status ===
-                                "published"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : page.status ===
-                                      "closed"
-                                    ? "bg-rose-50 text-rose-700"
-                                    : "bg-amber-50 text-amber-700"
-                              }
-                            `}
+                      <td className="px-5 py-4">
+                        <span
+                          className={`
+                            inline-flex
+                            rounded-full
+                            px-2.5
+                            py-1
+                            text-xs
+                            font-semibold
+                            capitalize
+                            ${
+                              page.status === "published"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : page.status === "closed"
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-amber-50 text-amber-700"
+                            }
+                          `}
+                        >
+                          {page.status}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <Link
+                          href={`/admin/registrations/${page.id}`}
+                          className="inline-flex items-center rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100"
+                        >
+                          {registrationCounts[page.id] ?? 0}
+                        </Link>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <a
+                          href={`/events/${page.slug}/register`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                        >
+                          Open
+                          <ExternalLink size={13} />
+                        </a>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(page)}
+                            className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
                           >
-                            {
-                              page.status
-                            }
-                          </span>
-                        </td>
+                            Edit
+                          </button>
 
-                        <td className="px-5 py-4">
-                          <Link
-                            href={`/admin/registrations/${page.id}`}
-                            className="inline-flex items-center rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 transition hover:bg-blue-100"
-                          >
-                            {registrationCounts[
-                              page.id
-                            ] ?? 0}
-                          </Link>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <a
-                            href={`/events/${page.slug}/register`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
-                          >
-                            Open
-                            <ExternalLink
-                              size={13}
-                            />
-                          </a>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex justify-end gap-1">
+                          {page.status === "draft" && (
                             <button
                               type="button"
                               onClick={() =>
-                                openEditModal(
-                                  page
-                                )
+                                changeStatus(page, "published")
                               }
-                              className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-50"
                             >
-                              Edit
+                              Publish
                             </button>
+                          )}
 
-                            {page.status ===
-                              "draft" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  changeStatus(
-                                    page,
-                                    "published"
-                                  )
-                                }
-                                className="rounded-lg px-3 py-2 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-50"
-                              >
-                                Publish
-                              </button>
-                            )}
+                          {page.status === "published" && (
+                            <button
+                              type="button"
+                              onClick={() => changeStatus(page, "closed")}
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-amber-600 transition hover:bg-amber-50"
+                            >
+                              Close
+                            </button>
+                          )}
 
-                            {page.status ===
-                              "published" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  changeStatus(
-                                    page,
-                                    "closed"
-                                  )
-                                }
-                                className="rounded-lg px-3 py-2 text-xs font-semibold text-amber-600 transition hover:bg-amber-50"
-                              >
-                                Close
-                              </button>
-                            )}
-
-                            {page.status ===
-                              "closed" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  changeStatus(
-                                    page,
-                                    "published"
-                                  )
-                                }
-                                className="rounded-lg px-3 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
-                              >
-                                Reopen
-                              </button>
-                            )}
-
+                          {page.status === "closed" && (
                             <button
                               type="button"
                               onClick={() =>
-                                deletePage(
-                                  page
-                                )
+                                changeStatus(page, "published")
                               }
-                              className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                              title="Delete"
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
                             >
-                              <Trash2
-                                size={15}
-                              />
+                              Reopen
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  )}
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => deletePage(page)}
+                            className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            title="Delete"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -1980,132 +1740,89 @@ export default function RegistrationsPage() {
             {/* MOBILE */}
 
             <div className="divide-y divide-slate-100 lg:hidden">
-              {filteredPages.map(
-                (
-                  page: RegistrationPage
-                ) => (
-                  <div
-                    key={page.id}
-                    className="p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-950">
-                          {
-                            page.event_name
-                          }
-                        </h3>
+              {filteredPages.map((page: RegistrationPage) => (
+                <div key={page.id} className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-950">
+                        {page.event_name}
+                      </h3>
 
-                        <p className="mt-1 text-xs text-slate-400">
-                          /events/{
-                            page.slug
-                          }
-                          /register
-                        </p>
-                      </div>
-
-                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold capitalize text-slate-600">
-                        {
-                          page.event_type
-                        }
-                      </span>
+                      <p className="mt-1 break-all text-xs text-slate-400">
+                        /events/{page.slug}/register
+                      </p>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap gap-2">
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold capitalize text-slate-600">
+                      {page.event_type}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(page)}
+                      className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
+                    >
+                      Edit
+                    </button>
+
+                    {page.status === "draft" && (
                       <button
                         type="button"
-                        onClick={() =>
-                          openEditModal(
-                            page
-                          )
-                        }
-                        className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
+                        onClick={() => changeStatus(page, "published")}
+                        className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
                       >
-                        Edit
+                        Publish
                       </button>
+                    )}
 
-                      {page.status ===
-                        "draft" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            changeStatus(
-                              page,
-                              "published"
-                            )
-                          }
-                          className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
-                        >
-                          Publish
-                        </button>
-                      )}
+                    {page.status === "published" && (
+                      <button
+                        type="button"
+                        onClick={() => changeStatus(page, "closed")}
+                        className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700"
+                      >
+                        Close
+                      </button>
+                    )}
 
-                      {page.status ===
-                        "published" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            changeStatus(
-                              page,
-                              "closed"
-                            )
-                          }
-                          className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700"
-                        >
-                          Close
-                        </button>
-                      )}
-
-                      {page.status ===
-                        "closed" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            changeStatus(
-                              page,
-                              "published"
-                            )
-                          }
-                          className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
-                        >
-                          Reopen
-                        </button>
-                      )}
-
-                      <Link
-                        href={`/admin/registrations/${page.id}`}
+                    {page.status === "closed" && (
+                      <button
+                        type="button"
+                        onClick={() => changeStatus(page, "published")}
                         className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
                       >
-                        {registrationCounts[
-                          page.id
-                        ] ?? 0}{" "}
-                        Registrations
-                      </Link>
-
-                      <a
-                        href={`/events/${page.slug}/register`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
-                      >
-                        View
-                      </a>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          deletePage(
-                            page
-                          )
-                        }
-                        className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600"
-                      >
-                        Delete
+                        Reopen
                       </button>
-                    </div>
+                    )}
+
+                    <Link
+                      href={`/admin/registrations/${page.id}`}
+                      className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
+                    >
+                      {registrationCounts[page.id] ?? 0} Registrations
+                    </Link>
+
+                    <a
+                      href={`/events/${page.slug}/register`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
+                    >
+                      View
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => deletePage(page)}
+                      className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600"
+                    >
+                      Delete
+                    </button>
                   </div>
-                )
-              )}
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -2118,13 +1835,8 @@ export default function RegistrationsPage() {
       {modalOpen && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
-          onMouseDown={(
-            event
-          ) => {
-            if (
-              event.target ===
-              event.currentTarget
-            ) {
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
               closeModal();
             }
           }}
@@ -2141,16 +1853,13 @@ export default function RegistrationsPage() {
                 </h2>
 
                 <p className="mt-1 text-xs text-slate-500">
-                  Configure exactly what participants
-                  will be asked.
+                  Configure exactly what participants will be asked.
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={
-                  closeModal
-                }
+                onClick={closeModal}
                 className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <X size={20} />
@@ -2170,55 +1879,26 @@ export default function RegistrationsPage() {
 
                   <div className="relative">
                     <select
-                      value={
-                        selectedEventId
+                      value={selectedEventId}
+                      onChange={(event) =>
+                        setSelectedEventId(event.target.value)
                       }
-                      onChange={(
-                        event
-                      ) =>
-                        setSelectedEventId(
-                          event
-                            .target
-                            .value
-                        )
-                      }
-                      disabled={
-                        !!editingPage ||
-                        eventsLoading
-                      }
+                      disabled={!!editingPage || eventsLoading}
                       className="h-12 w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-10 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
                     >
                       <option value="">
                         {eventsLoading
                           ? "Loading events..."
-                          : availableEvents.length ===
-                              0
+                          : availableEvents.length === 0
                             ? "No eligible published events"
                             : "Select a published event"}
                       </option>
 
-                      {availableEvents.map(
-                        (
-                          event: EventItem
-                        ) => (
-                          <option
-                            key={
-                              event.id
-                            }
-                            value={
-                              event.id
-                            }
-                          >
-                            {
-                              event.title
-                            }{" "}
-                            —{" "}
-                            {
-                              event.date
-                            }
-                          </option>
-                        )
-                      )}
+                      {availableEvents.map((event: EventItem) => (
+                        <option key={event.id} value={event.id}>
+                          {event.title} — {event.date}
+                        </option>
+                      ))}
                     </select>
 
                     <ChevronDown
@@ -2230,23 +1910,12 @@ export default function RegistrationsPage() {
                   {selectedEvent && (
                     <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-4">
                       <p className="text-sm font-bold text-slate-900">
-                        {
-                          selectedEvent.title
-                        }
+                        {selectedEvent.title}
                       </p>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        {
-                          selectedEvent.date
-                        }{" "}
-                        ·{" "}
-                        {
-                          selectedEvent.time
-                        }{" "}
-                        ·{" "}
-                        {
-                          selectedEvent.location
-                        }
+                        {selectedEvent.date} · {selectedEvent.time} ·{" "}
+                        {selectedEvent.location}
                       </p>
                     </div>
                   )}
@@ -2262,11 +1931,7 @@ export default function RegistrationsPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setEventType(
-                          "individual"
-                        )
-                      }
+                      onClick={() => setEventType("individual")}
                       className={`
                         rounded-2xl
                         border
@@ -2274,8 +1939,7 @@ export default function RegistrationsPage() {
                         text-left
                         transition
                         ${
-                          eventType ===
-                          "individual"
+                          eventType === "individual"
                             ? "border-blue-400 bg-blue-50 ring-2 ring-blue-100"
                             : "border-slate-200 bg-white hover:bg-slate-50"
                         }
@@ -2291,18 +1955,13 @@ export default function RegistrationsPage() {
                       </p>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        One participant
-                        registers at a time.
+                        One participant registers at a time.
                       </p>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setEventType(
-                          "team"
-                        )
-                      }
+                      onClick={() => setEventType("team")}
                       className={`
                         rounded-2xl
                         border
@@ -2310,8 +1969,7 @@ export default function RegistrationsPage() {
                         text-left
                         transition
                         ${
-                          eventType ===
-                          "team"
+                          eventType === "team"
                             ? "border-emerald-400 bg-emerald-50 ring-2 ring-emerald-100"
                             : "border-slate-200 bg-white hover:bg-slate-50"
                         }
@@ -2327,9 +1985,7 @@ export default function RegistrationsPage() {
                       </p>
 
                       <p className="mt-1 text-xs text-slate-500">
-                        Leader plus
-                        configurable
-                        members.
+                        Leader plus configurable members.
                       </p>
                     </button>
                   </div>
@@ -2337,66 +1993,32 @@ export default function RegistrationsPage() {
 
                 {/* TEAM SIZE */}
 
-                {eventType ===
-                  "team" && (
+                {eventType === "team" && (
                   <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
                     <label className="mb-2 block text-sm font-semibold text-slate-800">
-                      Number of members
-                      excluding leader
+                      Number of members excluding leader
                     </label>
 
                     <div className="flex flex-wrap items-center gap-3">
                       <select
-                        value={
-                          teamMemberCount
-                        }
-                        onChange={(
-                          event
-                        ) =>
-                          setTeamMemberCount(
-                            Number(
-                              event
-                                .target
-                                .value
-                            )
-                          )
+                        value={teamMemberCount}
+                        onChange={(event) =>
+                          setTeamMemberCount(Number(event.target.value))
                         }
                         className="h-11 w-32 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
                       >
                         {Array.from(
-                          {
-                            length: 20,
-                          },
-                          (
-                            _,
-                            index: number
-                          ) =>
-                            index +
-                            1
-                        ).map(
-                          (
-                            count: number
-                          ) => (
-                            <option
-                              key={
-                                count
-                              }
-                              value={
-                                count
-                              }
-                            >
-                              {
-                                count
-                              }
-                            </option>
-                          )
-                        )}
+                          { length: 20 },
+                          (_, index) => index + 1
+                        ).map((count: number) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
                       </select>
 
                       <p className="text-xs text-slate-500">
-                        The leader is not
-                        included in this
-                        number.
+                        The leader is not included in this number.
                       </p>
                     </div>
                   </div>
@@ -2410,23 +2032,149 @@ export default function RegistrationsPage() {
                   </label>
 
                   <textarea
-                    value={
-                      description
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setDescription(
-                        event
-                          .target
-                          .value
-                      )
+                    value={description}
+                    onChange={(event) =>
+                      setDescription(event.target.value)
                     }
                     rows={3}
                     placeholder="Tell participants what this registration is for..."
                     className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
+
+                {/* REGISTRATION PAGE IMAGE - CREATE ONLY */}
+
+                {!editingPage && (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                    <div className="flex items-start gap-3">
+                      <div className="rounded-xl bg-white p-2.5 text-blue-600 shadow-sm">
+                        <ImagePlus size={20} />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-bold text-slate-950">
+                          Add an image to the registration page?
+                        </h3>
+
+                        <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                          You can upload a QR image, poster, banner, or any
+                          other image. It will appear in the public
+                          registration page header.
+                        </p>
+
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIncludeImage("yes");
+                              setError("");
+                            }}
+                            className={`
+                              rounded-xl border px-5 py-2.5 text-sm font-semibold transition
+                              ${
+                                includeImage === "yes"
+                                  ? "border-blue-500 bg-blue-600 text-white shadow-sm"
+                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                              }
+                            `}
+                          >
+                            Yes, add image
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIncludeImage("no");
+                              setImageFile(null);
+                              setError("");
+                            }}
+                            className={`
+                              rounded-xl border px-5 py-2.5 text-sm font-semibold transition
+                              ${
+                                includeImage === "no"
+                                  ? "border-slate-700 bg-slate-800 text-white shadow-sm"
+                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                              }
+                            `}
+                          >
+                            No, continue without image
+                          </button>
+                        </div>
+
+                        {includeImage === "yes" && (
+                          <div className="mt-5">
+                            {!imageFile ? (
+                              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white px-5 py-8 text-center transition hover:border-blue-400 hover:bg-blue-50/50">
+                                <div className="mb-3 rounded-xl bg-blue-50 p-3 text-blue-600">
+                                  <ImagePlus size={24} />
+                                </div>
+
+                                <span className="text-sm font-semibold text-slate-800">
+                                  Click to upload an image
+                                </span>
+
+                                <span className="mt-1 text-xs text-slate-400">
+                                  JPG, PNG, WEBP or GIF · Maximum 5 MB
+                                </span>
+
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp,image/gif"
+                                  onChange={handleImageSelection}
+                                  className="hidden"
+                                />
+                              </label>
+                            ) : (
+                              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                                {imagePreview && (
+                                  <div className="flex max-h-64 items-center justify-center overflow-hidden bg-slate-100 p-3">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={imagePreview}
+                                      alt="Registration page image preview"
+                                      className="max-h-60 max-w-full rounded-lg object-contain"
+                                    />
+                                  </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-between gap-3 p-3">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <div className="rounded-lg bg-emerald-50 p-2 text-emerald-600">
+                                      <Check size={16} />
+                                    </div>
+
+                                    <div className="min-w-0">
+                                      <p className="truncate text-sm font-semibold text-slate-800">
+                                        {imageFile.name}
+                                      </p>
+
+                                      <p className="text-xs text-slate-400">
+                                        {(
+                                          imageFile.size /
+                                          (1024 * 1024)
+                                        ).toFixed(2)}{" "}
+                                        MB
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setImageFile(null)}
+                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-100"
+                                  >
+                                    <Trash2 size={14} />
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* FIELDS */}
 
@@ -2437,62 +2185,44 @@ export default function RegistrationsPage() {
                     </h3>
 
                     <p className="mt-1 text-xs text-slate-500">
-                      Add, edit or remove anything you want
-                      participants to provide.
+                      Add, edit or remove anything you want participants to
+                      provide.
                     </p>
                   </div>
 
                   {/* INDIVIDUAL */}
 
-                  {eventType ===
-                    "individual" &&
+                  {eventType === "individual" &&
                     renderFieldConfiguration(
                       "individual",
                       "Individual Fields",
                       "Fields shown to every individual participant.",
-                      <UserRound
-                        size={
-                          18
-                        }
-                      />
+                      <UserRound size={18} />
                     )}
 
                   {/* TEAM */}
 
-                  {eventType ===
-                    "team" && (
+                  {eventType === "team" && (
                     <div className="grid gap-4">
                       {renderFieldConfiguration(
                         "team",
                         "Team Details",
                         "Information about the entire team.",
-                        <Users
-                          size={
-                            18
-                          }
-                        />
+                        <Users size={18} />
                       )}
 
                       {renderFieldConfiguration(
                         "team_leader",
                         "Team Leader Fields",
                         "Fields collected from the team leader.",
-                        <UserRound
-                          size={
-                            18
-                          }
-                        />
+                        <UserRound size={18} />
                       )}
 
                       {renderFieldConfiguration(
                         "team_member",
                         "Team Member Fields",
                         "These fields repeat for every team member.",
-                        <Users
-                          size={
-                            18
-                          }
-                        />
+                        <Users size={18} />
                       )}
                     </div>
                   )}
@@ -2505,12 +2235,8 @@ export default function RegistrationsPage() {
             <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
               <button
                 type="button"
-                onClick={
-                  closeModal
-                }
-                disabled={
-                  saving
-                }
+                onClick={closeModal}
+                disabled={saving}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
               >
                 Cancel
@@ -2518,14 +2244,11 @@ export default function RegistrationsPage() {
 
               <button
                 type="button"
-                onClick={
-                  savePage
-                }
+                onClick={savePage}
                 disabled={
                   saving ||
                   !selectedEventId ||
-                  availableEvents.length ===
-                    0
+                  availableEvents.length === 0
                 }
                 className="
                   inline-flex
@@ -2551,20 +2274,16 @@ export default function RegistrationsPage() {
                 {saving ? (
                   <>
                     <RefreshCw
-                      size={
-                        16
-                      }
+                      size={16}
                       className="animate-spin"
                     />
-                    Saving...
+                    {uploadingImage
+                      ? "Uploading image..."
+                      : "Saving..."}
                   </>
                 ) : (
                   <>
-                    <Check
-                      size={
-                        16
-                      }
-                    />
+                    <Check size={16} />
 
                     {editingPage
                       ? "Save Changes"
@@ -2584,16 +2303,9 @@ export default function RegistrationsPage() {
       {fieldModalOpen && (
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
-          onMouseDown={(
-            event
-          ) => {
-            if (
-              event.target ===
-              event.currentTarget
-            ) {
-              setFieldModalOpen(
-                false
-              );
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setFieldModalOpen(false);
             }
           }}
         >
@@ -2601,9 +2313,7 @@ export default function RegistrationsPage() {
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
               <div>
                 <h2 className="text-lg font-bold text-slate-950">
-                  {editingField
-                    ? "Edit Field"
-                    : "Add Field"}
+                  {editingField ? "Edit Field" : "Add Field"}
                 </h2>
 
                 <p className="mt-1 text-xs text-slate-500">
@@ -2613,11 +2323,7 @@ export default function RegistrationsPage() {
 
               <button
                 type="button"
-                onClick={() =>
-                  setFieldModalOpen(
-                    false
-                  )
-                }
+                onClick={() => setFieldModalOpen(false)}
                 className="rounded-xl p-2 text-slate-400 hover:bg-slate-100"
               >
                 <X size={19} />
@@ -2633,17 +2339,9 @@ export default function RegistrationsPage() {
                 </label>
 
                 <input
-                  value={
-                    fieldLabel
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    setFieldLabel(
-                      event
-                        .target
-                        .value
-                    )
+                  value={fieldLabel}
+                  onChange={(event) =>
+                    setFieldLabel(event.target.value)
                   }
                   placeholder="e.g. Roll No."
                   className="h-11 w-full rounded-xl border border-slate-200 px-4 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
@@ -2658,78 +2356,41 @@ export default function RegistrationsPage() {
                 </label>
 
                 <select
-                  value={
-                    fieldType
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    setFieldType(
-                      event
-                        .target
-                        .value as FieldType
-                    )
+                  value={fieldType}
+                  onChange={(event) =>
+                    setFieldType(event.target.value as FieldType)
                   }
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                 >
-                  <option value="text">
-                    Text
-                  </option>
-
-                  <option value="number">
-                    Number
-                  </option>
-
-                  <option value="email">
-                    Email
-                  </option>
-
-                  <option value="phone">
-                    Phone
-                  </option>
-
-                  <option value="dropdown">
-                    Dropdown
-                  </option>
-
-                  <option value="file">
-                    Upload File
-                  </option>
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="email">Email</option>
+                  <option value="phone">Phone</option>
+                  <option value="dropdown">Dropdown</option>
+                  <option value="file">Upload File</option>
                 </select>
               </div>
 
               {/* DROPDOWN OPTIONS */}
 
-              {fieldType ===
-                "dropdown" && (
+              {fieldType === "dropdown" && (
                 <div>
                   <label className="mb-2 block text-sm font-semibold text-slate-800">
                     Dropdown Options
                   </label>
 
                   <textarea
-                    value={
-                      fieldOptions
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setFieldOptions(
-                        event
-                          .target
-                          .value
-                      )
+                    value={fieldOptions}
+                    onChange={(event) =>
+                      setFieldOptions(event.target.value)
                     }
                     rows={5}
-                    placeholder={
-                      "CSE\nECE\nME\nCE"
-                    }
+                    placeholder={"CSE\nECE\nME\nCE"}
                     className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                   />
 
                   <p className="mt-1 text-xs text-slate-400">
-                    Enter one option per
-                    line.
+                    Enter one option per line.
                   </p>
                 </div>
               )}
@@ -2739,17 +2400,9 @@ export default function RegistrationsPage() {
               <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <input
                   type="checkbox"
-                  checked={
-                    fieldRequired
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    setFieldRequired(
-                      event
-                        .target
-                        .checked
-                    )
+                  checked={fieldRequired}
+                  onChange={(event) =>
+                    setFieldRequired(event.target.checked)
                   }
                   className="h-4 w-4 rounded border-slate-300 text-blue-600"
                 />
@@ -2760,8 +2413,7 @@ export default function RegistrationsPage() {
                   </p>
 
                   <p className="text-xs text-slate-500">
-                    Participants must
-                    provide this field.
+                    Participants must provide this field.
                   </p>
                 </div>
               </label>
@@ -2772,11 +2424,7 @@ export default function RegistrationsPage() {
             <div className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
               <button
                 type="button"
-                onClick={() =>
-                  setFieldModalOpen(
-                    false
-                  )
-                }
+                onClick={() => setFieldModalOpen(false)}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
@@ -2784,12 +2432,8 @@ export default function RegistrationsPage() {
 
               <button
                 type="button"
-                disabled={
-                  !fieldLabel.trim()
-                }
-                onClick={
-                  saveFieldLocally
-                }
+                disabled={!fieldLabel.trim()}
+                onClick={saveFieldLocally}
                 className="
                   inline-flex
                   items-center
@@ -2812,9 +2456,7 @@ export default function RegistrationsPage() {
               >
                 <Check size={16} />
 
-                {editingField
-                  ? "Save Field"
-                  : "Add Field"}
+                {editingField ? "Save Field" : "Add Field"}
               </button>
             </div>
           </div>
