@@ -53,7 +53,8 @@ type FieldType =
   | "number"
   | "email"
   | "phone"
-  | "dropdown";
+  | "dropdown"
+  | "file";
 
 type RegistrationCounts = Record<string, number>;
 
@@ -997,8 +998,7 @@ export default function RegistrationsPage() {
     );
 
     setFieldOptions(
-      field.options.join("\n")
-    );
+      field.options.join("\n"));
 
     setFieldModalOpen(true);
   }
@@ -1997,8 +1997,7 @@ export default function RegistrationsPage() {
                         </h3>
 
                         <p className="mt-1 text-xs text-slate-400">
-                          /events/
-                          {
+                          /events/{
                             page.slug
                           }
                           /register
@@ -2691,6 +2690,10 @@ export default function RegistrationsPage() {
 
                   <option value="dropdown">
                     Dropdown
+                  </option>
+
+                  <option value="file">
+                    Upload File
                   </option>
                 </select>
               </div>

@@ -12,6 +12,8 @@ type RegistrationPage = {
   team_member_count: number;
   description: string | null;
   status: "draft" | "published" | "closed";
+  individual_file_upload_enabled: boolean; individual_file_upload_required: boolean; individual_file_upload_label: string | null; individual_file_upload_formats: string[]; individual_file_upload_max_size_mb: number; individual_file_upload_multiple: boolean;
+  team_file_upload_enabled: boolean; team_file_upload_required: boolean; team_file_upload_label: string | null; team_file_upload_formats: string[]; team_file_upload_max_size_mb: number; team_file_upload_multiple: boolean;
 };
 
 type RegistrationField = {
@@ -68,7 +70,11 @@ export default async function RegistrationPage({
         event_type,
         team_member_count,
         description,
-        status
+        status,
+        individual_file_upload_enabled, individual_file_upload_required, individual_file_upload_label,
+        individual_file_upload_formats, individual_file_upload_max_size_mb, individual_file_upload_multiple,
+        team_file_upload_enabled, team_file_upload_required, team_file_upload_label,
+        team_file_upload_formats, team_file_upload_max_size_mb, team_file_upload_multiple
       `
     )
     .eq("slug", slug)

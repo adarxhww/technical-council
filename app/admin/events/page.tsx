@@ -21,7 +21,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 
 type ButtonType =
-  | "register_now"
+  | "register"
   | "upcoming"
   | "closed"
   | "ended"
@@ -83,7 +83,7 @@ export default function EventsPage() {
 
   // Public button configuration
   const [buttonType, setButtonType] =
-    useState<ButtonType>("register_now");
+    useState<ButtonType>("register");
 
   const [customButtonText, setCustomButtonText] =
     useState("");
@@ -171,7 +171,7 @@ export default function EventsPage() {
 
     setRegistrationPageId("");
 
-    setButtonType("register_now");
+    setButtonType("register");
     setCustomButtonText("");
     setCustomButtonColor("register");
     setCustomButtonLink("");
@@ -201,7 +201,7 @@ export default function EventsPage() {
     );
 
     setButtonType(
-      event.button_type ?? "register_now"
+      event.button_type ?? "register"
     );
 
     setCustomButtonText(
@@ -1053,14 +1053,14 @@ export default function EventsPage() {
                     <input
                       type="radio"
                       name="button-type"
-                      value="register_now"
+                      value="register"
                       checked={
                         buttonType ===
-                        "register_now"
+                        "register"
                       }
                       onChange={() =>
                         setButtonType(
-                          "register_now"
+                          "register"
                         )
                       }
                       className="h-4 w-4 accent-blue-600"
@@ -1362,7 +1362,7 @@ function getButtonTypeLabel(
   customButtonText?: string | null
 ) {
   switch (buttonType) {
-    case "register_now":
+    case "register":
       return "Register Now";
 
     case "upcoming":
