@@ -106,13 +106,30 @@ type DetailRegistration =
 
 const supabase = createClient();
 
-function safeValue(value: unknown) {
-  if (value === null || value === undefined || value === "") {
+function safeValue(value: unknown): string {
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
     return "—";
   }
 
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return String(value);
+  }
+
   if (Array.isArray(value)) {
-    return value.map(safeValue).join(", ");
+    return value
+      .map((item) => safeValue(item))
+      .join(", ");
   }
 
   if (typeof value === "object") {
